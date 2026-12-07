@@ -24,7 +24,7 @@ const until = async (test, what, ms = 8000) => {
 };
 
 say({ t: "_join", addr: `127.0.0.1:${port}`, password: "wrong", tries: 3 });
-await until((v) => v.status === "error" && v.error === "房间密码不对", "a wrong password is reported");
+await until((v) => v.status === "error" && v.error === "Wrong room password", "a wrong password is reported");
 say({ t: "_join", addr: `127.0.0.1:${port}`, password: "112233", tries: 3, first: { t: "config", tokens: 300, ante: 3 } });
 await until((v) => v.status === "online" && v.state?.config?.tokens === 300, "joined and configured");
 say({ t: "bot" }); say({ t: "bot" });

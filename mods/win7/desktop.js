@@ -1,33 +1,38 @@
 // The desktop: icons down the left (click selects, double-click opens), the
-// desktop menu on a right-click (刷新 blinks the icons and puts every window
+// desktop menu on a right-click (Refresh blinks the icons and puts every window
 // back in step), and the desktop's size for maximized windows and the menus
-// over the taskbar.
+// over the taskbar. When that size changes (the Herdr window was maximized,
+// restored or resized) maximized windows are opened again at the new size.
+// It also follows a window being resized (resize.js): it lives on while the
+// window's own views are replaced at every step of the drag.
 
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { shared, setShared } from "herdr";
-import { FONT, DESK, own, icon, shadowed, perform, openMenu } from "./kit.js";
+import { FONT, DESK, own, icon, shadowed, perform, openMenu, refitWindows } from "./kit.js";
+import { follow } from "./resize.js";
 import { FXQ, FXQ_ICON } from "./fxq.js";
+import { t } from "./i18n.js";
 
 const ICONS = [
-  ["computer", "计算机", "computer", { explorer: null }],
-  ["bin", "回收站", "recycle", null],
+  ["computer", "Computer", "computer", { explorer: null }],
+  ["bin", "Recycle Bin", "recycle", null],
   ["ps", "Windows PowerShell", "ps", { run: ["tab.new", {}] }],
-  ["cmd", "命令提示符", "cmd", { run: ["tab.new", { argv: ["cmd.exe"] }] }],
-  ["control", "控制面板", "control", { run: ["app.settings", {}] }],
-  ["ddz", "斗地主", "cards", { game: true }],
-  ["fxq", "飞行棋", FXQ_ICON, { fxq: true }, () => Boolean(shared(FXQ)?.installed)],
+  ["cmd", "Command Prompt", "cmd", { run: ["tab.new", { argv: ["cmd.exe"] }] }],
+  ["control", "Control Panel", "control", { run: ["app.settings", {}] }],
+  ["ddz", "Dou Dizhu", "cards", { game: true }],
+  ["fxq", "Aeroplane Chess", FXQ_ICON, { fxq: true }, () => Boolean(shared(FXQ)?.installed)],
 ];
 
 const MENU = [
-  { label: "查看(V)", act: { run: ["app.settings", { section: "look" }] } },
-  { label: "刷新(E)", act: { refresh: true } },
+  { label: "View", acc: "V", act: { run: ["app.settings", { section: "look" }] } },
+  { label: "Refresh", acc: "E", act: { refresh: true } },
   { sep: true },
-  { label: "新建终端(W)", act: { run: ["tab.new", {}] } },
-  { label: "新建工作区(F)", act: { run: ["space.new", {}] } },
+  { label: "New terminal", acc: "W", act: { run: ["tab.new", {}] } },
+  { label: "New workspace", acc: "F", act: { run: ["space.new", {}] } },
   { sep: true },
-  { label: "屏幕分辨率(C)", act: { run: ["app.settings", { section: "look" }] } },
-  { label: "个性化(R)", icon: "control", act: { run: ["app.settings", { section: "look" }] } },
+  { label: "Screen resolution", acc: "C", act: { run: ["app.settings", { section: "look" }] } },
+  { label: "Personalize", acc: "R", icon: "control", act: { run: ["app.settings", { section: "look" }] } },
 ];
 
 export default class Desktop {
@@ -53,7 +58,7 @@ export default class Desktop {
         .border_1().border_color(sel ? "#99d1ffb0" : hot ? "#ffffff50" : "#00000000")
         .bg(sel ? "#66b4ff48" : hot ? "#ffffff1c" : "#00000000")
         .opacity(this.blink ? 0 : 1)
-        .tooltip(act ? label : "回收站为空")
+        .tooltip(act ? t(label) : t("Recycle Bin is empty"))
         .on_hover((on, cx) => { this.hot = on ? id : this.hot === id ? null : this.hot; cx.notify(); })
         .on_click((e, cx) => {
           cx.stop_propagation();
@@ -61,15 +66,20 @@ export default class Desktop {
           if (e.click_count >= 2 && act) { perform(act); this.sel = null; }
           cx.notify();
         })
-        .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); this.sel = id; openMenu([{ label: "打开(O)", bold: true, act, disabled: !act }], e.position, { width: 150 }); cx.notify(); })
+        .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); this.sel = id; openMenu([{ label: "Open", acc: "O", bold: true, act, disabled: !act }], e.position, { width: 150 }); cx.notify(); })
         .child(icon(pic, 48))
-        .child(div().w_full().text_center().text_size(12).line_height("15px").child(shadowed(label)));
+        .child(div().w_full().text_center().text_size(12).line_height("15px").child(shadowed(t(label))));
     });
-    return v_flex().id("desktop").size_full().pt(6).pl(4).gap(10).font_family(FONT)
+    return follow(v_flex().id("desktop")).size_full().pt(6).pl(4).gap(10).font_family(FONT)
       .flex_wrap()
-      .on_size_change((size) => {
+      .on_size_change((size, cx) => {
         const d = shared(DESK);
-        if (!d || Math.abs(d.w - size.width) > 0.5 || Math.abs(d.h - size.height) > 0.5) setShared(DESK, { w: size.width, h: size.height });
+        if (!d || Math.abs(d.w - size.width) > 0.5 || Math.abs(d.h - size.height) > 0.5) {
+          setShared(DESK, { w: size.width, h: size.height });
+          // Dragging the window's edge reports many sizes: open the maximized windows again once it settles.
+          this.fit?.cancel();
+          this.fit = cx.timer.after(250, () => refitWindows());
+        }
       })
       .on_click((_e, cx) => { this.sel = null; cx.notify(); })
       .on_mouse_down("right", (e, cx) => { this.sel = null; openMenu(MENU, e.position, { width: 190 }); cx.notify(); })

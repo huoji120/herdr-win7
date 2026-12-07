@@ -51,15 +51,15 @@ let turns = 0, doubled = false;
 for (;;) {
   const w = await tool("ddz_wait", { timeout_seconds: 30 });
   const s = w.state;
-  if (s.phase === "本局结束") {
+  if (s.phase === "Round over") {
     console.log(`over: ${s.message}; the AI was ${s.your_role}, ${doubled ? "超级加倍" : "no 加倍 turn"}, change ${s.result.your_change}, after ${turns} turns`);
     break;
   }
   if (!s.your_turn) continue;
   turns++;
   let r;
-  if (s.phase === "叫分") r = await tool("ddz_bid", { points: s.bid_top < 3 ? 3 : 0 });
-  else if (s.phase === "加倍") { r = await tool("ddz_double", { times: 4 }); doubled = true; }
+  if (s.phase === "Bidding") r = await tool("ddz_bid", { points: s.bid_top < 3 ? 3 : 0 });
+  else if (s.phase === "Doubling") { r = await tool("ddz_double", { times: 4 }); doubled = true; }
   else if (s.suggestions?.length) r = await tool("ddz_play", { cards: s.suggestions[0].cards });
   else r = await tool("ddz_pass");
   if (!r.ok) fail(`action: ${JSON.stringify(r).slice(0, 400)}`);

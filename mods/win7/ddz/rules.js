@@ -1,16 +1,16 @@
-// 斗地主 rules: the cards, what a play is, what beats what, hints and the
-// computer players, with 赖子 (a wild rank). Plain JavaScript shared by the
+// Dou Dizhu rules: the cards, what a play is, what beats what, hints and the
+// computer players, with a wild rank (laizi). Plain JavaScript shared by the
 // server (node) and the game window (the mod).
 //
 // Cards are 0..53: 0..51 are 3♠ 3♥ 3♣ 3♦ 4♠ ... 2♦, 52 the small joker,
 // 53 the big one. Ranks run 3..15 (11 J, 12 Q, 13 K, 14 A, 15 2), 16 and 17
-// for the jokers. `wild` is the 赖子 rank (3..15) or null: its four cards
+// for the jokers. `wild` is the wild rank (3..15) or null: its four cards
 // can stand for any rank 3..15 (never a joker), or for themselves.
 //
-// Bombs, low to high: 软炸 (made with 赖子) < 硬炸 (four real cards) <
-// 赖子炸 (all four 赖子) < 王炸.
+// Bombs, low to high: soft (made with wilds) < hard (four real cards) <
+// wild (all four wilds) < rocket.
 
-export const LABEL = { 11: "J", 12: "Q", 13: "K", 14: "A", 15: "2", 16: "小王", 17: "大王" };
+export const LABEL = { 11: "J", 12: "Q", 13: "K", 14: "A", 15: "2", 16: "Small Joker", 17: "Big Joker" };
 export const SUITS = ["♠", "♥", "♣", "♦"];
 
 export const rank = (id) => (id >= 52 ? id - 36 : Math.floor(id / 4) + 3);
@@ -20,16 +20,16 @@ export const rankLabel = (r) => LABEL[r] ?? String(r);
 export const label = (id) => rankLabel(rank(id));
 export const isWild = (id, wild) => wild != null && id < 52 && rank(id) === wild;
 
-/** Highest first, as a hand is held; 赖子 at the front. */
+/** Highest first, as a hand is held; wilds at the front. */
 export const sortHand = (ids, wild = null) =>
   [...ids].sort((a, b) => (isWild(b, wild) - isWild(a, wild)) || rank(b) - rank(a) || b - a);
 
 export const NAMES = {
-  single: "单张", pair: "对子", triple: "三张", triple1: "三带一", triple2: "三带一对",
-  straight: "顺子", pairs: "连对", plane: "飞机", plane1: "飞机带翅膀", plane2: "飞机带翅膀",
-  four2: "四带二", four22: "四带两对", bomb: "炸弹", rocket: "王炸",
+  single: "Single", pair: "Pair", triple: "Triple", triple1: "Triple + Single", triple2: "Triple + Pair",
+  straight: "Straight", pairs: "Consecutive Pairs", plane: "Airplane", plane1: "Airplane + Wings", plane2: "Airplane + Wings",
+  four2: "Four + Two", four22: "Four + Two Pairs", bomb: "Bomb", rocket: "Rocket",
 };
-export const BOMB_NAMES = { soft: "软炸", hard: "硬炸", wild: "赖子炸弹" };
+export const BOMB_NAMES = { soft: "Soft Bomb", hard: "Hard Bomb", wild: "Wild Bomb" };
 
 const consecutive = (rs) => rs.length > 0 && rs[rs.length - 1] <= 14 && rs.every((r, i) => i === 0 || r === rs[i - 1] + 1);
 
@@ -71,12 +71,12 @@ function shape(ranksList) {
   return null;
 }
 
-/** 0 for a plain play, else how strong a bomb it is: 软炸 1, 硬炸 2, 赖子炸 3, 王炸 4. */
+/** 0 for a plain play, else how strong a bomb it is: soft 1, hard 2, wild 3, rocket 4. */
 export const power = (c) => (!c ? 0 : c.type === "rocket" ? 4 : c.type === "bomb" ? { soft: 1, hard: 2, wild: 3 }[c.kind] : 0);
 
 /**
  * Every way a set of cards is a play, each { type, main, n, kind?, as }
- * (`as`: what each 赖子 stood for, by card id).
+ * (`as`: what each wild stood for, by card id).
  */
 export function readings(ids, wild = null) {
   if (!ids.length) return [];
@@ -130,7 +130,7 @@ export function analyze(ids, wild = null, last = null) {
 
 // ---- hints
 
-/** Natural cards by rank (赖子 kept apart). */
+/** Natural cards by rank (wilds kept apart). */
 function groups(hand, wild) {
   const g = new Map();
   for (const id of hand) {
@@ -143,7 +143,7 @@ function groups(hand, wild) {
 }
 
 /**
- * Cards for a body (rank → count), real cards first and 赖子 for what's
+ * Cards for a body (rank → count), real cards first and wilds for what's
  * missing. Real bombs aren't broken unless the body asks for four.
  * { ids, wilds } or null.
  */
@@ -213,7 +213,7 @@ function make(g, wildIds, [body, kn, ks]) {
   return k ? { ids: [...f.ids, ...k], wilds: f.wilds } : null;
 }
 
-/** Bombs: soft, hard, all-赖子, then the rocket; above `last` when it is one. */
+/** Bombs: soft, hard, all-wild, then the rocket; above `last` when it is one. */
 function bombs(g, wildIds, wild, last) {
   const found = [];
   for (const r of range(3, 15)) {
@@ -226,7 +226,7 @@ function bombs(g, wildIds, wild, last) {
     .sort((a, b) => power(a.c) - power(b.c) || a.c.main - b.c.main).map((x) => x.ids);
 }
 
-/** A free lead: the lowest group as it stands (a triple takes a kicker), then 赖子, bombs last. */
+/** A free lead: the lowest group as it stands (a triple takes a kicker), then wilds, bombs last. */
 function leads(g, wildIds) {
   const out = [];
   const asc = [...g.keys()].sort((a, b) => a - b);
@@ -290,7 +290,7 @@ export function botBid(hand, top, wild = null) {
   return bid > top ? bid : 0;
 }
 
-/** A computer player's 加倍: 1, 2 (加倍) or 4 (超级加倍), by how strong the hand is. */
+/** A computer player's double: 1, 2 (double) or 4 (super double), by how strong the hand is. */
 export function botDouble(hand, landlord, wild = null) {
   const g = groups(hand, wild);
   let s = hand.filter((id) => isWild(id, wild)).length * 2 + (g.has(17) ? 4 : 0) + (g.has(16) ? 3 : 0) + (g.get(15)?.length ?? 0) * 2;
@@ -300,7 +300,7 @@ export function botDouble(hand, landlord, wild = null) {
 }
 
 /**
- * A computer player's (or 托管's) play: cards, or null to pass. `mate`: the
+ * A computer player's (or auto-play's) play: cards, or null to pass. `mate`: the
  * last play is a teammate's; `threat`: the card count of the player to beat.
  */
 export function botPlay(hand, last, mate, threat, wild = null) {
@@ -308,7 +308,7 @@ export function botPlay(hand, last, mate, threat, wild = null) {
   if (!opts.length) return null;
   if (opts[0].length === hand.length) return opts[0];
   if (!last) {
-    // Keep 赖子 and bombs for later while there's anything else.
+    // Keep wilds and bombs for later while there's anything else.
     return opts.find((o) => !o.some((id) => isWild(id, wild)) && !power(analyze(o, wild))) ?? opts[0];
   }
   if (mate) return null;

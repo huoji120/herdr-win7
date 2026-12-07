@@ -1,15 +1,18 @@
 // A window's title bar: program icon and title on the glass, the caption
 // buttons hanging from the top edge (red close on the window in front).
 // Drag it to move the window, double-click to maximize, right-click for the
-// window menu. `edge` is the frame's bottom strip: glass only.
+// window menu. Its top edge and the frame's sides and bottom (`edge`) are
+// handles to resize the window (resize.js); the rest is glass.
 
 import { div, PathBuilder, Background } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { props } from "herdr";
 import {
-  FONT, CAPTION, EDGE, icon, glossy, own, frost, windowSpot, windowSize, originOf, programIcon, terms, title, active, records,
+  FONT, CAPTION, EDGE, zoom, icon, glossy, own, frost, windowSpot, windowSize, originOf, programIcon, terms, title, active, records,
   focusWindow, minimizeWindow, toggleMax, confirmClose, openMenu,
 } from "./kit.js";
+import { grips } from "./resize.js";
+import { t as tr } from "./i18n.js";
 
 // The window glass's tint over the frosted wallpaper: in front, and behind.
 export const GLASS = ["#d9ebfa7a", "#a3c4e890"];
@@ -26,7 +29,7 @@ const FACE = {
   dim: ["#ffffff58", "#ffffff28", "#ffffff0a", "#ffffff30"],
 };
 
-function streaks() {
+export function streaks() {
   const band = (x0, w, o) => window.paint_path(
     PathBuilder.fill().move_to(`${x0}%`, "0%").line_to(`${x0 + w}%`, "0%").line_to(`${x0 + w - 5}%`, "100%").line_to(`${x0 - 5}%`, "100%").close().build(),
     Background.linear_gradient(180, `#ffffff${o}`, "#ffffff00"),
@@ -36,7 +39,8 @@ function streaks() {
 
 /**
  * The caption buttons hanging from a window's top edge. `host` keeps which one
- * is hovered and pressed (its hot and down). o: { id, max, front, onMin, onMax, onClose }.
+ * is hovered and pressed (its hot and down). o: { id, max, front, onMin, onMax, onClose,
+ * tips? }, tips the tooltips: { min, max, restore, close }.
  */
 export function captions(host, o) {
   const h = o.max ? 19 : 20;
@@ -48,6 +52,7 @@ export function captions(host, o) {
     else face = down ? FACE.down : hot ? FACE.hot : o.front ? FACE.idle : FACE.dim;
     const glyph = close ? icon("ctl-close", 16, 13) : icon(kind === "restore" ? "ctl-restore" : `ctl-${kind}`, 14, 12);
     return own(div().id(`${o.id}-${kind}`)).relative().w(w).h(h - 1).flex_none().cursor_pointer()
+      .when(Boolean(o.tips), (el) => el.tooltip(o.tips[kind]))
       .when(!close, (el) => el.border_r(1).border_color("#24364ec0"))
       .on_hover((on, cx) => { host.hot = on ? kind : host.hot === kind ? null : host.hot; if (!on) host.down = null; cx.notify(); })
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); host.down = kind; cx.notify(); })
@@ -78,20 +83,22 @@ export default class TitleBar {
     const max = Boolean(p.max ?? records()[t]?.max);
     const front = active() === t;
     const menu = (at) => openMenu([
-      { label: "还原(R)", act: { max: t }, disabled: !max },
-      { label: "最小化(N)", act: { min: t } },
-      { label: "最大化(X)", act: { max: t }, disabled: max },
+      { label: "Restore", acc: "R", act: { max: t }, disabled: !max },
+      { label: "Minimize", acc: "N", act: { min: t } },
+      { label: "Maximize", acc: "X", act: { max: t }, disabled: max },
       { sep: true },
-      { label: "关闭(C)", bold: true, hint: "Alt+F4", act: { close: [t] } },
+      { label: "Close", acc: "C", bold: true, hint: "Alt+F4", act: { close: [t] } },
     ], at, { width: 190 });
     const caps = captions(this, { id: `cap-${t}`, max, front, onMin: () => minimizeWindow(t), onMax: () => toggleMax(t), onClose: () => confirmClose([t]) });
     const label = div().px(6).py(1).rounded(9).bg(front ? "#ffffff42" : "#ffffff22")
-      .text_size(12).text_color(front ? "#000000" : "#2e3a46").truncate().child(title(pane) || "命令提示符");
+      .text_size(12).text_color(front ? "#000000" : "#2e3a46").truncate().child(title(pane) || tr("Command Prompt"));
     // The glass: live from the pointer while it moves over the bar (a drag), else from the remembered spot.
     const spot = windowSpot(t, max);
     const key = spot ? `${spot.x},${spot.y}` : "";
     if (key !== this.spotKey) { this.spotKey = key; this.live = null; }
     const at = this.live ?? (spot ? { x: spot.x + 1, y: spot.y + 1 } : null);
+    // A maximized window has nothing to resize; a restored one has handles on its top edge and its upper corners and sides.
+    const size = max ? null : windowSize(t, false);
     return h_flex().id(`cap-${t}`).relative().size_full().items_center().pl(max ? 6 : 8).pr(110)
       .when(!max, (el) => el.rounded_t(6)).overflow_hidden()
       .font_family(FONT)
@@ -113,11 +120,12 @@ export default class TitleBar {
       .child(h_flex().relative().min_w(0).items_center().gap(5).mt(max ? 0 : 1)
         .child(pane ? programIcon(pane.program, 16) : icon("cmd", 16))
         .child(div().min_w(0).child(label)))
-      .child(caps);
+      .child(caps)
+      .when(Boolean(size), (el) => el.children(grips(t, "title", size.w / zoom(), size.h / zoom())));
   }
 }
 
-/** A side or the bottom of a window's frame: glass, its outer highlight, the bottom corners. */
+/** A side or the bottom of a window's frame: glass, its outer highlight, the bottom corners, and the handles to resize the window. */
 export class Edge {
   init() {
     this.live = null;
@@ -126,7 +134,7 @@ export class Edge {
   render() {
     const p = props() ?? {};
     const spot = windowSpot(p.terminal, p.max);
-    const size = windowSize(p.max);
+    const size = windowSize(p.terminal, p.max);
     const key = spot ? `${spot.x},${spot.y}` : "";
     if (key !== this.spotKey) { this.spotKey = key; this.live = null; }
     let at = null;
@@ -148,6 +156,7 @@ export class Edge {
       .child(hi(div().absolute()).bg("#ffffff80"))
       .when(p.side === "b", (el) => el
         .child(div().absolute().top(0).bottom(0).left(0).w(1).bg("#ffffff80"))
-        .child(div().absolute().top(0).bottom(0).right(0).w(1).bg("#ffffff80")));
+        .child(div().absolute().top(0).bottom(0).right(0).w(1).bg("#ffffff80")))
+      .when(Boolean(size) && !p.max, (el) => el.children(grips(p.terminal, p.side, size.w / zoom(), size.h / zoom())));
   }
 }

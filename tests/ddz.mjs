@@ -76,7 +76,7 @@ const refused = await new Promise((resolve) => {
   w.setEncoding("utf8");
   w.on("data", (d) => { resolve(JSON.parse(d.split("\n")[0])); w.destroy(); });
 });
-assert(refused.plain && refused.msg === "房间密码不对", "wrong password refused");
+assert(refused.plain && refused.msg === "Wrong room password", "wrong password refused");
 console.log("discovery and password ok");
 
 const sock = net.connect(port, "127.0.0.1");
@@ -99,10 +99,10 @@ const done = new Promise((resolve, reject) => {
       if (m.wild) wilds.add(m.wild);
       const n = m.seats.filter(Boolean).length;
       if (m.phase === "lobby" && !configured) { configured = true; send({ t: "config", tokens: 500, ante: 5 }); }
-      else if (m.phase === "lobby" && n < 3 && m.msg.includes("房主设置") ) { send({ t: "bot" }); send({ t: "bot" }); }
+      else if (m.phase === "lobby" && n < 3 && m.msg.includes("The host set") ) { send({ t: "bot" }); send({ t: "bot" }); }
       else if (m.phase === "lobby" && n === 3) send({ t: "start" });
       else if (m.phase === "over") {
-        if (m.msg.includes("胜利") && last.result) {
+        if (/^The (Landlord wins|Farmers win)/.test(m.msg) && last.result) {
           games++;
           const total = m.seats.reduce((a, x) => a + x.tokens, 0);
           assert(total === 1500, `tokens are conserved (${total})`);

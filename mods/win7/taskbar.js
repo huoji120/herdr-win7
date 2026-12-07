@@ -9,16 +9,17 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { knownAgents, nextCommand, spaces, panes, hc, shared, setShared, closeOverlay, run, settings, playSound, appHome, readTextFile, watchFolder } from "herdr";
 import {
-  A, FONT, DESK, TASKBAR, PLACES, fill, frost, own, icon, programIcon, terms, records, active, title,
+  A, FONT, DESK, TASKBAR, TOPBAR, PLACES, fill, frost, own, icon, programIcon, terms, records, active, title,
   syncWindows, showWindow, minimizeWindow, toggleWindow, openMenu, openPopup,
   EXPLORER, CLAUDE_SEEN, claudeTitle, openExplorer, minimizeExplorer,
   GAME, openGame, minimizeGame, perform,
 } from "./kit.js";
 import { DdzLink, ddz } from "./ddz/net.js";
+import { startWidth } from "./start.js";
 import { FXQ, FXQ_ICON, fxqOpen, toggleFxq, watchFxq } from "./fxq.js";
+import { t, tx, lang, langInfo, LANGS, longDate } from "./i18n.js";
 
-export const START_W = 404, START_H = 532;
-const WEEK = ["日", "一", "二", "三", "四", "五", "六"];
+export const START_W = 420, START_H = 532;
 const TINT = ["#24476a88", "#0b1a2cb8"];
 
 export default class Taskbar {
@@ -37,7 +38,7 @@ export default class Taskbar {
       cx.notify();
     });
     // Keys: "win7.start" opens the Start menu (bind ctrl-escape to it in keys.json),
-    // "win7.desktop" is Show desktop, "win7.explorer" opens 计算机, "win7.game" 斗地主.
+    // "win7.desktop" is Show desktop, "win7.explorer" opens Computer, "win7.game" Dou Dizhu.
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
@@ -45,7 +46,7 @@ export default class Taskbar {
         if (c === "desktop") this.showDesktop(terms());
         if (c === "explorer") openExplorer(null);
         if (c === "game") openGame();
-        // 斗地主 from keys: host a room with the defaults, add a computer player, start.
+        // Dou Dizhu from keys: host a room with the defaults, add a computer player, start.
         if (c === "ddz_host") perform({ ddz: { t: "_host", tokens: 1000, ante: 10 }, game: true });
         if (c === "ddz_bot") perform({ ddz: { t: "bot" } });
         if (c === "ddz_start") perform({ ddz: { t: "start" } });
@@ -74,10 +75,10 @@ export default class Taskbar {
     syncWindows(true);
     if (shared(EXPLORER)?.open) openExplorer();
     if (shared(GAME)?.open) openGame();
-    // The 斗地主 table: this copy holds the connection, so the game window can close.
+    // The Dou Dizhu table: this copy holds the connection, so the game window can close.
     this.ddz = new DdzLink();
     this.ddz.start(cx);
-    // 飞行棋 (its own mod): its table, for the taskbar button.
+    // Aeroplane Chess (its own mod): its table, for the taskbar button.
     watchFxq(cx);
   }
 
@@ -112,7 +113,7 @@ export default class Taskbar {
 
   orb() {
     return own(div().id("orb")).relative().w(56).h(TASKBAR).flex_none().flex().items_center().justify_center().cursor_pointer()
-      .tooltip("开始")
+      .tooltip(t("Start"))
       .on_hover((on, cx) => { this.hot = on ? "orb" : null; cx.notify(); })
       .on_click((_e, cx) => { this.toggleStart(); cx.notify(); })
       .child(image(`${A}/${this.hot === "orb" ? "orb-hot" : "orb"}.svg`).w(46).h(46).flex_none());
@@ -128,7 +129,7 @@ export default class Taskbar {
     // The press that closed the menu (outside it) was on the orb: leave it closed.
     if (open?.closed && Date.now() - open.closed < 400) return;
     const d = this.desk();
-    const id = openPopup("start", START_W, START_H, { x: 0, y: Math.max(0, (d?.h ?? 800) - START_H) });
+    const id = openPopup("start", startWidth(START_W), START_H, { x: 0, y: Math.max(0, TOPBAR + (d?.h ?? 800) - START_H) });
     setShared("win7.start", { id });
   }
 
@@ -179,14 +180,14 @@ export default class Taskbar {
     if (!rec) return null;
     const id = "tb-explorer";
     const hot = this.hot === id;
-    const name = spaces().find((s) => s.id === rec.space)?.name ?? "计算机";
+    const name = spaces().find((s) => s.id === rec.space)?.name ?? t("Computer");
     return own(h_flex().id(id)).flex_1().min_w(44).max_w(168).cursor_pointer().tooltip(name)
       .on_hover((on, cx) => { this.hot = on ? id : this.hot === id ? null : this.hot; cx.notify(); })
       .on_mouse_down("right", (e, cx) => {
         cx.stop_propagation();
         const d = this.desk();
-        openMenu([{ label: "Windows 资源管理器", bold: true, act: { explorer: rec.space ?? null } }, { sep: true }, { label: "关闭窗口", act: { closeExplorer: true } }],
-          { x: e.bounds ? Math.max(0, e.bounds.x) : 60, y: Math.max(0, (d?.h ?? 800) - 61) });
+        openMenu([{ label: "Windows Explorer", bold: true, act: { explorer: rec.space ?? null } }, { sep: true }, { label: "Close window", act: { closeExplorer: true } }],
+          { x: e.bounds ? Math.max(0, e.bounds.x) : 60, y: Math.max(0, TOPBAR + (d?.h ?? 800) - 61) });
       })
       .on_click((_e, cx) => { if (rec.open && front === "explorer") minimizeExplorer(); else openExplorer(); cx.notify(); })
       .child(this.face(h_flex().w_full(), { hot, lit: hot || (rec.open && front === "explorer"), running: true, W: 168, H: TASKBAR - 4 })
@@ -202,22 +203,22 @@ export default class Taskbar {
     const s = ddz().state;
     // Your turn while the window is down or behind: flash like a program wanting attention.
     const yours = s && s.turn === s.you && !s.seats?.[s.you]?.auto && (!rec.open || front !== "game");
-    return own(h_flex().id(id)).flex_1().min_w(44).max_w(168).cursor_pointer().tooltip(yours ? "斗地主 - 轮到你了" : "斗地主")
+    return own(h_flex().id(id)).flex_1().min_w(44).max_w(yours ? 176 : 168).cursor_pointer().tooltip(yours ? t("Dou Dizhu - your turn") : t("Dou Dizhu"))
       .on_hover((on, cx) => { this.hot = on ? id : this.hot === id ? null : this.hot; cx.notify(); })
       .on_click((_e, cx) => { if (rec.open && front === "game") minimizeGame(); else openGame(); cx.notify(); })
       .child(this.face(h_flex().w_full(), { hot, lit: hot || (rec.open && front === "game"), status: yours ? "blocked" : null, running: true, W: 168, H: TASKBAR - 4 })
         .child(h_flex().relative().size_full().px(7).gap(7).items_center()
           .child(icon("cards", 24))
-          .child(div().flex_1().min_w(0).truncate().text_size(12).text_color("#ffffff").child(yours ? "斗地主 · 轮到你" : "斗地主"))));
+          .child(div().flex_1().min_w(0).truncate().text_size(12).text_color("#ffffff").child(yours ? t("Dou Dizhu: your turn") : t("Dou Dizhu")))));
   }
 
-  /** 飞行棋's button: while its window is open or you're at a table; a click opens or hides its window. */
+  /** Aeroplane Chess's button: while its window is open or you're at a table; a click opens or hides its window. */
   fxq() {
     const f = shared(FXQ) ?? {};
     const open = fxqOpen();
     const id = "tb-fxq";
     const hot = this.hot === id;
-    const name = f.text ? `飞行棋 · ${f.text}` : "飞行棋";
+    const name = f.text ? t("Aeroplane Chess · {text}", { text: tx(f.text) }) : t("Aeroplane Chess");
     return own(h_flex().id(id)).flex_1().min_w(44).max_w(168).cursor_pointer().tooltip(name)
       .on_hover((on, cx) => { this.hot = on ? id : this.hot === id ? null : this.hot; cx.notify(); })
       .on_click((_e, cx) => { toggleFxq(); cx.notify(); })
@@ -229,14 +230,14 @@ export default class Taskbar {
 
   jumpList(p, b) {
     const act = this.launcher(p);
-    const items = [{ label: p.program?.shell ? "Windows PowerShell" : p.program?.name ?? "程序", bold: true, act, disabled: !act }];
-    if (act) items.push({ label: "新建窗口", act });
+    const items = [{ label: p.program?.shell ? "Windows PowerShell" : p.program?.name ?? "Program", bold: true, act, disabled: !act }];
+    if (act) items.push({ label: "New window", act });
     items.push({ sep: true });
-    items.push({ label: records()[p.terminal]?.open ? "最小化窗口" : "还原窗口", act: records()[p.terminal]?.open ? { min: p.terminal } : { show: p.terminal } });
-    items.push({ label: "关闭窗口", act: { close: [p.terminal] } });
+    items.push({ label: records()[p.terminal]?.open ? "Minimize window" : "Restore window", act: records()[p.terminal]?.open ? { min: p.terminal } : { show: p.terminal } });
+    items.push({ label: "Close window", act: { close: [p.terminal] } });
     const d = this.desk();
     const h = items.reduce((n, it) => n + (it.sep ? 7 : 24), 6);
-    openMenu(items, { x: b ? Math.max(0, b.x) : 60, y: Math.max(0, (d?.h ?? 800) - h - 2) });
+    openMenu(items, { x: b ? Math.max(0, b.x) : 60, y: Math.max(0, TOPBAR + (d?.h ?? 800) - h - 2) });
   }
 
   // ---- the notification area
@@ -248,32 +249,53 @@ export default class Taskbar {
       .child(icon(name, 16));
   }
 
+  /** The input indicator: shows the language, and a press lists the languages to switch to (shared "win7.lang"). */
+  langButton() {
+    const info = langInfo();
+    return div().id("lang").h(22).px(4).mr(4).flex().items_center().rounded(2).border_1().border_color("#ffffff40")
+      .cursor_pointer().tooltip(info.name).text_size(11).font_weight(700).text_color("#ffffff")
+      .hover((s) => s.bg("#ffffff26"))
+      .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.langMenu(e.bounds); cx.notify(); })
+      .child(info.tag);
+  }
+
+  langMenu(b) {
+    const d = this.desk();
+    const w = 240, h = 6 + 24 * LANGS.length;
+    openMenu(LANGS.map((l) => ({ label: l.name, hint: l.tag, checked: l.id === lang(), act: { lang: l.id } })),
+      { x: Math.max(0, Math.min(b?.x ?? 0, (d?.w ?? 1280) - w - 2)), y: Math.max(0, TOPBAR + (d?.h ?? 800) - h - 2) }, { width: w });
+  }
+
   tray(live) {
     const blocked = live.filter((p) => p.status === "blocked");
     const done = live.filter((p) => p.status === "done");
     const working = live.filter((p) => p.status === "working");
     const needs = [...blocked, ...done];
+    const count = (n, one, many) => t(n === 1 ? one : many, { n });
+    const parts = [
+      blocked.length ? count(blocked.length, "{n} agent waiting for attention", "{n} agents waiting for attention") : "",
+      done.length ? count(done.length, "{n} agent finished", "{n} agents finished") : "",
+    ].filter(Boolean);
     const flagTip = needs.length
-      ? `${blocked.length ? `${blocked.length} 个代理等待处理` : ""}${blocked.length && done.length ? "，" : ""}${done.length ? `${done.length} 个代理已完成` : ""}`
-      : working.length ? `${working.length} 个代理正在工作` : "没有需要处理的问题";
+      ? parts.length === 2 ? t("{a}, {b}", { a: parts[0], b: parts[1] }) : parts[0]
+      : working.length ? count(working.length, "{n} agent working", "{n} agents working") : t("No issues need attention");
     const sound = settings()?.sounds?.enabled !== false;
     const d = this.now;
     const time = `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
     const date = `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
     return h_flex().relative().h_full().flex_none().items_center().gap(1).pl(6)
-      .child(own(div().id("lang")).h(22).px(4).mr(4).flex().items_center().rounded(2).border_1().border_color("#ffffff40")
-        .tooltip("中文(简体，中国)").text_size(11).font_weight(700).text_color("#ffffff").child("CH"))
-      .child(this.trayIcon("tray-up", "tray-up", "显示隐藏的图标"))
+      .child(this.langButton())
+      .child(this.trayIcon("tray-up", "tray-up", t("Show hidden icons")))
       .child(this.trayIcon("tray-flag", needs.length ? "tray-flag-alert" : "tray-flag", flagTip, needs.length ? () => showWindow(needs[0].terminal) : null))
-      .child(this.trayIcon("tray-net", "tray-net", "网络\nInternet 访问"))
-      .child(this.trayIcon("tray-vol", sound ? "tray-vol" : "tray-mute", sound ? "扬声器: 提示音已打开" : "扬声器: 提示音已关闭"))
+      .child(this.trayIcon("tray-net", "tray-net", t("Network\nInternet access")))
+      .child(this.trayIcon("tray-vol", sound ? "tray-vol" : "tray-mute", sound ? t("Speakers: alert sounds on") : t("Speakers: alert sounds off")))
       .child(own(div().id("clock")).h(TASKBAR - 4).px(8).ml(2).flex_none().rounded(2).cursor_pointer()
-        .tooltip(`${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 星期${WEEK[d.getDay()]}`)
+        .tooltip(longDate(d))
         .hover((s) => s.bg("#ffffff22"))
         .child(v_flex().size_full().items_center().justify_center().text_size(12).text_color("#ffffff").line_height("15px")
           .child(div().child(time)).child(div().child(date))))
       .child(own(div().id("peek")).w(15).h_full().ml(6).flex_none().cursor_pointer().relative()
-        .tooltip("显示桌面").border_l(1).border_color("#ffffff40")
+        .tooltip(t("Show desktop")).border_l(1).border_color("#ffffff40")
         .hover((s) => s.bg("#ffffff30"))
         .on_click((_e, cx) => { this.showDesktop(live); cx.notify(); })
         .child(div().absolute().top(0).left(0).w(1).h_full().bg("#00000050"))
@@ -316,7 +338,7 @@ export default class Taskbar {
     const live = this.finished(syncWindows(), front);
     const d = this.desk();
     return h_flex().id("taskbar").relative().size_full().items_center().font_family(FONT)
-      .child(frost(d ? { x: 0, y: d.h } : null, TINT))
+      .child(frost(d ? { x: 0, y: TOPBAR + d.h } : null, TINT))
       .child(div().absolute().top(0).left(0).w_full().h(1).bg("#0a1522b0"))
       .child(div().absolute().top(1).left(0).w_full().h(1).bg("#ffffff50"))
       .child(div().absolute().top(2).left(0).w_full().h(TASKBAR / 2 - 2).bg("#ffffff10"))

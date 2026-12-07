@@ -1,4 +1,4 @@
-// The game window's link to a 斗地主 table, as a small node program the mod
+// The game window's link to a Dou Dizhu table, as a small node program the mod
 // runs in a herdr-core terminal (ddz-client): it holds the TCP connection,
 // the AES and the LAN discovery, so the mod itself never touches a socket.
 //
@@ -48,7 +48,7 @@ function flush() {
     renameSync(`${FILE}.tmp`, FILE);
   } catch (e) {
     retry = setTimeout(flush, 40);
-    if (!["EPERM", "EBUSY", "EACCES"].includes(e?.code)) console.error(`写状态失败：${e?.message ?? e}`);
+    if (!["EPERM", "EBUSY", "EACCES"].includes(e?.code)) console.error(`Could not write the state file: ${e?.message ?? e}`);
   }
 }
 
@@ -91,7 +91,7 @@ function join(addr, password, first, tries = 1) {
   close();
   const g = gen;
   const [h, p] = String(addr ?? "").trim().split(":");
-  if (!h) return save({ status: "error", error: "请输入房主的地址，或在列表里选一个房间" });
+  if (!h) return save({ status: "error", error: "Enter the host's address, or pick a room from the list" });
   const port = Number(p) || DEFAULT_PORT;
   box = cipher(password ?? "", crypto);
   save({ status: "connecting", error: null, addr: `${h}:${port}`, password: password ?? "", state: null });
@@ -131,9 +131,9 @@ function join(addr, password, first, tries = 1) {
       if (g !== gen) return;
       if (!opened && left > 1) return setTimeout(() => attempt(left - 1), 300);
       sock = null;
-      if (!opened) return save({ status: "error", error: `连不上 ${h}:${port}，请确认地址和防火墙${why ? `（${why}）` : ""}` });
-      const wrong = why === "房间密码不对";
-      save({ status: wrong ? "error" : "lost", error: wrong ? "房间密码不对" : `和房间的连接断开了${why ? `（${why}）` : ""}` });
+      if (!opened) return save({ status: "error", error: `Can't connect to ${h}:${port}. Check the address and the firewall${why ? ` (${why})` : ""}` });
+      const wrong = why === "Wrong room password";
+      save({ status: wrong ? "error" : "lost", error: wrong ? "Wrong room password" : `The connection to the room was lost${why ? ` (${why})` : ""}` });
     });
   };
   attempt(tries);
@@ -199,4 +199,4 @@ const control = net.createServer((c) => {
 control.listen(0, "127.0.0.1", () => save({ control: { port: control.address().port, token: TOKEN } }));
 
 save({ status: "idle", state: null, ai: false });
-console.log(`斗地主客户端已就绪（${NAME}），状态写在 ${FILE}`);
+console.log(`Dou Dizhu client ready (${NAME}), state is written to ${FILE}`);

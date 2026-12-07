@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 斗地主 for an AI, as an MCP server (stdio): the AI plays *your* seat, the
+// Dou Dizhu for an AI, as an MCP server (stdio): the AI plays *your* seat, the
 // one in your Herdr 7 window, and you watch it there. It talks to your game
 // window's client (client.mjs, the terminal ddz-client) over its local
 // control port, found in the client's state file. Add it to an agent, e.g.
@@ -81,7 +81,7 @@ async function connect() {
         st = readState();
       }
     }
-    if (!link) throw new Error("连不上你的斗地主客户端：先在 Herdr 7 里打开斗地主（桌面图标或开始菜单）");
+    if (!link) throw new Error("Can't reach your Dou Dizhu client. Open Dou Dizhu in Herdr 7 first (desktop icon or Start menu)");
   })().finally(() => { linking = null; });
   return linking;
 }
@@ -93,46 +93,46 @@ function send(m) {
 // ---- what the agent reads
 
 const cardName = (id, wild) => {
-  if (id === 52) return "小王";
-  if (id === 53) return "大王";
-  return `${SUITS[id % 4]}${rankLabel(rank(id))}${isWild(id, wild) ? "(赖)" : ""}`;
+  if (id === 52) return "Small Joker";
+  if (id === 53) return "Big Joker";
+  return `${SUITS[id % 4]}${rankLabel(rank(id))}${isWild(id, wild) ? "(wild)" : ""}`;
 };
 const comboName = (c) => (!c ? "" : c.type === "bomb" ? BOMB_NAMES[c.kind] : NAMES[c.type]);
-const DOUBLES = { 1: "不加倍", 2: "加倍", 4: "超级加倍" };
+const DOUBLES = { 1: "No double", 2: "Double", 4: "Super double" };
 
 function summary() {
   const v = view ?? {};
   const s = v.state;
   const base = { connection: v.status ?? "idle", room: v.addr ?? null, error: v.error ?? undefined };
-  if (v.status !== "online" || !s) return { ...base, hint: "还没进房间：用 ddz_rooms 找房间，ddz_join 加入（需要房间密码），或者让主人在 Herdr 里开房/加入。" };
-  const roleOf = (i) => (s.landlord < 0 ? null : s.landlord === i ? "地主" : "农民");
+  if (v.status !== "online" || !s) return { ...base, hint: "Not in a room yet: use ddz_rooms to find one and ddz_join to enter it (the room password is needed), or ask the owner to host or join a room in Herdr." };
+  const roleOf = (i) => (s.landlord < 0 ? null : s.landlord === i ? "Landlord" : "Farmer");
   const against = s.lead ? null : s.last?.combo ?? null;
   const yourTurn = s.turn === s.you && ["bid", "double", "play"].includes(s.phase);
   const out = {
     ...base,
-    phase: { lobby: "等待开始", bid: "叫分", double: "加倍", play: "出牌", over: "本局结束" }[s.phase] ?? s.phase,
+    phase: { lobby: "Waiting to start", bid: "Bidding", double: "Doubling", play: "Playing", over: "Round over" }[s.phase] ?? s.phase,
     you: s.you,
     you_are_host: s.host,
     your_role: roleOf(s.you),
     your_turn: yourTurn,
     seconds_left: yourTurn && s.deadline != null ? Math.round(s.deadline / 1000) : null,
-    wild: s.wild != null ? `${rankLabel(s.wild)}（赖子，可当 3～2 任意点数，不能当王）` : null,
+    wild: s.wild != null ? `${rankLabel(s.wild)} (wild: stands for any rank from 3 to 2, but not for a joker)` : null,
     hand: s.hand.map((id) => ({ id, card: cardName(id, s.wild) })),
     players: s.seats.map((p, i) => p && { seat: i, name: p.name, role: roleOf(i), cards: p.cards, tokens: p.tokens, double: DOUBLES[s.doubles?.[i] ?? 1], bot: p.bot }),
-    table: s.table.map((t, i) => (!t ? null : t === "pass" ? { seat: i, did: "不出" } : t.bid !== undefined ? { seat: i, did: t.bid ? `叫 ${t.bid} 分` : "不叫" } : t.double !== undefined ? { seat: i, did: DOUBLES[t.double] } : { seat: i, played: t.cards.map((id) => cardName(id, s.wild)).join(" ") })),
+    table: s.table.map((t, i) => (!t ? null : t === "pass" ? { seat: i, did: "passed" } : t.bid !== undefined ? { seat: i, did: t.bid ? `bid ${t.bid}` : "no bid" } : t.double !== undefined ? { seat: i, did: DOUBLES[t.double] } : { seat: i, played: t.cards.map((id) => cardName(id, s.wild)).join(" ") })),
     message: s.msg,
     base: s.base, multiple: s.multiple, ante: s.config?.ante, your_tokens: s.seats[s.you]?.tokens,
   };
   if (s.phase === "bid") out.bid_top = s.bidTop;
   if (s.phase === "double" && yourTurn) {
-    out.double_advice = "轮到你选加倍：ddz_double。超级加倍（×4）是这桌的精彩所在，牌不差就大胆选超级加倍；只有牌很差时才不加倍。";
+    out.double_advice = "Your turn to choose a double: use ddz_double. Super double (×4) is the highlight of this table, so if your hand is decent, go for it boldly. Decline to double only with a very weak hand.";
   }
   if (s.phase === "play") {
     out.must_beat = against ? { seat: s.last.seat, type: comboName(against), cards: (s.table[s.last.seat]?.cards ?? []).map((id) => cardName(id, s.wild)).join(" ") } : null;
     out.can_pass = !s.lead;
     if (yourTurn) {
       out.suggestions = options(s.hand, against, s.wild).slice(0, 10).map((ids) => ({
-        cards: ids, text: `${ids.map((id) => cardName(id, s.wild)).join(" ")}（${comboName(analyze(ids, s.wild, against))}）`,
+        cards: ids, text: `${ids.map((id) => cardName(id, s.wild)).join(" ")} (${comboName(analyze(ids, s.wild, against))})`,
       }));
     }
   }
@@ -159,31 +159,31 @@ async function act(m) {
 // ---- the tools
 
 const TOOLS = [
-  { name: "ddz_state", description: "看牌桌（你在 Herdr 里的那个座位）：手牌（每张牌有 id）、谁出了什么、该谁出、要管的牌、出牌建议。", inputSchema: { type: "object", properties: {} } },
+  { name: "ddz_state", description: "Look at the table (your seat in Herdr): your hand (each card has an id), who played what, whose turn it is, the play you must beat, and play suggestions.", inputSchema: { type: "object", properties: {} } },
   {
-    name: "ddz_wait", description: "等到轮到你（叫分、加倍或出牌）或本局结束，再返回牌桌。每次行动前先调用它。",
-    inputSchema: { type: "object", properties: { timeout_seconds: { type: "number", description: "最多等多久，默认 60" } } },
+    name: "ddz_wait", description: "Wait until it is your turn (to bid, double or play) or the round is over, then return the table. Call it before every action.",
+    inputSchema: { type: "object", properties: { timeout_seconds: { type: "number", description: "How long to wait at most, in seconds (default 60)" } } },
   },
-  { name: "ddz_bid", description: "叫分：0 不叫，1～3 分（要比当前最高分大）。", inputSchema: { type: "object", properties: { points: { type: "integer", minimum: 0, maximum: 3 } }, required: ["points"] } },
+  { name: "ddz_bid", description: "Bid: 0 for no bid, or 1 to 3 points (higher than the current top bid).", inputSchema: { type: "object", properties: { points: { type: "integer", minimum: 0, maximum: 3 } }, required: ["points"] } },
   {
     name: "ddz_double",
-    description: "加倍（定完地主后每人选一次，农民先、地主后）：1 不加倍，2 加倍（×2），4 超级加倍（×4）。超级加倍是这桌的亮点：只要牌不算差就选 4，敢打敢拼；地主牌好时更要超级加倍。",
-    inputSchema: { type: "object", properties: { times: { type: "integer", enum: [1, 2, 4], description: "推荐 4（超级加倍）" } }, required: ["times"] },
+    description: "Double (once each after the landlord is decided, the farmers first and then the landlord): 1 for no double, 2 to double (×2), 4 to super double (×4). Super double is the highlight of this table: choose 4 whenever your hand isn't bad and play boldly; as the landlord with a good hand, super double even more readily.",
+    inputSchema: { type: "object", properties: { times: { type: "integer", enum: [1, 2, 4], description: "4 (super double) is recommended" } }, required: ["times"] },
   },
   {
-    name: "ddz_play", description: "出牌：给出手牌里的牌 id（见 ddz_state 的 hand 或 suggestions）。赖子会自动当成需要的点数。",
+    name: "ddz_play", description: "Play cards: give card ids from your hand (see hand or suggestions in ddz_state). Wilds automatically stand for the rank they need.",
     inputSchema: { type: "object", properties: { cards: { type: "array", items: { type: "integer" } } }, required: ["cards"] },
   },
-  { name: "ddz_pass", description: "不出（只能在要管别人的牌时）。", inputSchema: { type: "object", properties: {} } },
-  { name: "ddz_rooms", description: "搜索局域网里的斗地主房间（地址、房主、人数、阶段）。", inputSchema: { type: "object", properties: {} } },
+  { name: "ddz_pass", description: "Pass (only when you have to beat someone else's play).", inputSchema: { type: "object", properties: {} } },
+  { name: "ddz_rooms", description: "Search the LAN for Dou Dizhu rooms (address, host, players, phase).", inputSchema: { type: "object", properties: {} } },
   {
-    name: "ddz_join", description: "带着你的座位加入一个房间（Herdr 里的游戏窗口会跟着进去）。",
-    inputSchema: { type: "object", properties: { host: { type: "string", description: "房主地址，如 192.168.1.5 或 192.168.1.5:17777" }, password: { type: "string" } }, required: ["host", "password"] },
+    name: "ddz_join", description: "Join a room with your seat (the game window in Herdr follows you in).",
+    inputSchema: { type: "object", properties: { host: { type: "string", description: "The host's address, e.g. 192.168.1.5 or 192.168.1.5:17777" }, password: { type: "string" } }, required: ["host", "password"] },
   },
-  { name: "ddz_add_bot", description: "加一个电脑玩家（房主，开局前）。", inputSchema: { type: "object", properties: {} } },
-  { name: "ddz_start", description: "开始游戏（房主，凑够 3 人后）。", inputSchema: { type: "object", properties: {} } },
-  { name: "ddz_again", description: "本局结束后再来一局。", inputSchema: { type: "object", properties: {} } },
-  { name: "ddz_auto", description: "托管：on=true 让电脑替你打，false 取消。", inputSchema: { type: "object", properties: { on: { type: "boolean" } }, required: ["on"] } },
+  { name: "ddz_add_bot", description: "Add a computer player (host only, before the game starts).", inputSchema: { type: "object", properties: {} } },
+  { name: "ddz_start", description: "Start the game (host only, once there are 3 players).", inputSchema: { type: "object", properties: {} } },
+  { name: "ddz_again", description: "Play another round after this one ends.", inputSchema: { type: "object", properties: {} } },
+  { name: "ddz_auto", description: "Auto-play: on=true lets the computer play for you, false turns it off.", inputSchema: { type: "object", properties: { on: { type: "boolean" } }, required: ["on"] } },
 ];
 
 async function call(name, a = {}) {
@@ -224,7 +224,7 @@ async function call(name, a = {}) {
       await until(() => view?.status === "error" || (view?.status === "online" && view?.state), 6000);
       return text(summary());
     }
-    default: throw new Error(`没有这个工具：${name}`);
+    default: throw new Error(`No such tool: ${name}`);
   }
 }
 
@@ -243,13 +243,13 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
           protocolVersion: m.params?.protocolVersion ?? "2024-11-05",
           capabilities: { tools: {} },
           serverInfo: { name: "herdr-ddz", version: "2.0.0" },
-          instructions: "你在替主人打局域网斗地主，座位就是主人 Herdr 7 窗口里的那个，主人会看着你打。流程：ddz_state 看看在不在房间 → 循环 ddz_wait；轮到你时按 state 叫分（ddz_bid）、加倍（ddz_double，鼓励超级加倍 4）、出牌（ddz_play，参考 suggestions）或不出（ddz_pass）→ 本局结束后 ddz_again。",
+          instructions: "You are playing LAN Dou Dizhu on behalf of the owner, in the seat of the owner's Herdr 7 window, and the owner is watching you play. Flow: check with ddz_state whether you are in a room, then loop on ddz_wait. When it is your turn, act according to the state: bid (ddz_bid), double (ddz_double, super double 4 is encouraged), play (ddz_play, see suggestions) or pass (ddz_pass). When the round is over, call ddz_again.",
         });
       case "ping": return reply(m.id, {});
       case "tools/list": return reply(m.id, { tools: TOOLS });
       case "tools/call":
         try { return reply(m.id, await call(m.params?.name, m.params?.arguments ?? {})); }
-        catch (e) { return reply(m.id, { ...text(`出错了：${e?.message ?? e}`), isError: true }); }
+        catch (e) { return reply(m.id, { ...text(`Error: ${e?.message ?? e}`), isError: true }); }
       default: return reply(m.id, null, { code: -32601, message: `unknown method ${m.method}` });
     }
   } catch (e) {
@@ -257,4 +257,4 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
   }
 });
 
-if (!existsSync(STATE)) console.error(`斗地主状态文件还不存在：${STATE}（打开 Herdr 7 里的斗地主后就有了）`);
+if (!existsSync(STATE)) console.error(`The Dou Dizhu state file doesn't exist yet: ${STATE} (it appears once you open Dou Dizhu in Herdr 7)`);

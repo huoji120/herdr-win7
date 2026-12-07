@@ -1,4 +1,4 @@
-// 飞行棋 (the separate mod `fxq`, github.com/heromantf/herdr-fxq) on the
+// Aeroplane Chess (the separate mod `fxq`, github.com/heromantf/herdr-fxq) on the
 // Win7 desktop: a desktop icon, a Start menu entry and a taskbar button. The
 // game draws its own window (`mod.open fxq` opens it, again hides it); this
 // only follows its table, from the state file its client writes
@@ -13,7 +13,7 @@ export const FXQ = "win7.fxq";
 export const FXQ_ICON = "mods/fxq/icons/fxq.svg";
 export const fxqOpen = () => Boolean(shared("fxq.open"));
 
-/** Opens the 飞行棋 window, or leaves it be when it's already open (mod.open again would hide it). */
+/** Opens the Aeroplane Chess window, or leaves it be when it's already open (mod.open again would hide it). */
 export function openFxq() {
   if (!fxqOpen()) run("mod.open", { name: "fxq" });
 }
@@ -33,19 +33,19 @@ async function alive(name) {
 
 function summary(v) {
   const s = v?.status === "online" ? v.state : null;
-  if (!s) return { inRoom: false, yours: false, text: v?.status === "connecting" ? "连接中" : null };
+  if (!s) return { inRoom: false, yours: false, text: v?.status === "connecting" ? "Connecting" : null };
   const home = s.planes?.[s.you]?.filter((p) => p === 56).length ?? 0;
   const playing = s.phase === "roll" || s.phase === "move";
   const yours = Boolean(playing && s.turn === s.you && !s.seats?.[s.you]?.auto && !v.ai);
-  const text = yours ? (s.phase === "roll" ? "轮到你掷骰子" : "轮到你走棋")
-    : v.ai && playing ? `AI 代下中 · ${home}/4`
-    : s.phase === "lobby" ? `房间 ${s.seats.filter(Boolean).length}/4`
-    : s.phase === "over" ? (s.result?.winner === s.you ? "你赢了" : "本局结束")
-    : `对局中 · ${home}/4`;
+  const text = yours ? (s.phase === "roll" ? "Your turn to roll" : "Your turn to move")
+    : v.ai && playing ? `AI playing · ${home}/4`
+    : s.phase === "lobby" ? `Room ${s.seats.filter(Boolean).length}/4`
+    : s.phase === "over" ? (s.result?.winner === s.you ? "You won" : "Game over")
+    : `Playing · ${home}/4`;
   return { inRoom: true, yours, text };
 }
 
-/** Taskbar init: whether 飞行棋 is installed, then its table as it changes. */
+/** Taskbar init: whether Aeroplane Chess is installed, then its table as it changes. */
 export function watchFxq(cx) {
   cx.spawn(async () => {
     const home = appHome();

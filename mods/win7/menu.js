@@ -5,6 +5,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { props, closeOverlay } from "herdr";
 import { fill, own, icon, perform, transient, FONT } from "./kit.js";
+import { tmenu } from "./i18n.js";
 
 export default class Menu {
   init() {
@@ -32,8 +33,11 @@ export default class Menu {
           cx.notify();
         })
         .when(hot, (el) => el.child(div().absolute().top(0).left(0).size_full().rounded(2).overflow_hidden().child(fill("#f1f8fd", "#d5ebf8"))))
-        .child(div().relative().w(26).flex_none().flex().justify_center().when(Boolean(it.icon), (el) => el.child(icon(it.icon, 16))))
-        .child(div().relative().flex_1().pl(6).text_color(it.disabled ? "#8d8d8d" : "#000000").when(Boolean(it.bold), (el) => el.font_weight(700)).child(it.label))
+        .child(div().relative().w(26).flex_none().flex().justify_center()
+          .when(Boolean(it.icon), (el) => el.child(icon(it.icon, 16)))
+          .when(Boolean(it.checked), (el) => el.child(div().w(20).h(20).flex().items_center().justify_center().rounded(3)
+            .border_1().border_color("#a8d8eb").bg("#e8f4fb").child(icon("check", 12)))))
+        .child(div().relative().flex_1().pl(6).text_color(it.disabled ? "#8d8d8d" : "#000000").when(Boolean(it.bold), (el) => el.font_weight(700)).child(tmenu(it.label, it.acc)))
         .when(Boolean(it.hint), (el) => el.child(div().relative().pr(12).text_color("#6d6d6d").child(it.hint))));
     });
     return transient(div(), p.overlay).size_full().relative().font_family(FONT).text_size(12)

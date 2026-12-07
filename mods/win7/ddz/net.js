@@ -1,4 +1,4 @@
-// The 斗地主 link, kept by the taskbar. The mod never opens a socket itself:
+// The Dou Dizhu link, kept by the taskbar. The mod never opens a socket itself:
 // a node program, client.mjs, runs in a herdr-core terminal (ddz-client) and
 // holds the connection, the AES and the LAN discovery. The taskbar types
 // commands into it (`hc send`) and reads back what it writes to
@@ -25,7 +25,7 @@ export function ddzSend(m) {
 
 export const ddz = () => ({ status: "idle", ...(shared(DDZ) ?? {}), host: Boolean(shared(HOSTING)) });
 
-const playerName = () => (home() ?? "").split(/[\\/]/).filter(Boolean).pop() ?? "玩家";
+const playerName = () => (home() ?? "").split(/[\\/]/).filter(Boolean).pop() ?? "Player";
 const newPassword = () => { const b = randomBytes(3); return String(100000 + ((b[0] << 16) | (b[1] << 8) | b[2]) % 900000); };
 const dir = () => `${appHome()}/data/ddz`;
 const script = (name) => `${appHome()}/mods/win7/ddz/${name}`;
@@ -97,7 +97,7 @@ export class DdzLink {
     if (await alive("ddz-client")) return true;
     const r = await hc(["run", "--bg", "--no-parent", "--name", "ddz-client", "--", "node", script("client.mjs"), `${dir()}/state.json`, playerName()]);
     if (r.code !== 0) {
-      setShared(DDZ, { ...ddz(), status: "error", error: `斗地主客户端没有启动（需要安装 node）：${(r.stderr || r.stdout || "").trim()}` });
+      setShared(DDZ, { ...ddz(), status: "error", error: `The Dou Dizhu client did not start (node must be installed): ${(r.stderr || r.stdout || "").trim()}` });
       return false;
     }
     await wait(cx, 700);
@@ -118,7 +118,7 @@ export class DdzLink {
       const r = await hc(["run", "--bg", "--no-parent", "--rm", "--name", "ddz-server", "--", "node", script("server.mjs"), String(PORT), password]);
       if (r.code !== 0) {
         setShared(HOSTING, false);
-        return setShared(DDZ, { ...ddz(), status: "error", error: `房间没有开起来（需要安装 node）：${(r.stderr || r.stdout || "").trim()}` });
+        return setShared(DDZ, { ...ddz(), status: "error", error: `The room did not start (node must be installed): ${(r.stderr || r.stdout || "").trim()}` });
       }
       return this.send(cx, { t: "_join", addr: `127.0.0.1:${PORT}`, password, tries: 20, first: { t: "config", tokens: m.tokens, ante: m.ante } });
     }

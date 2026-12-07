@@ -6,6 +6,9 @@
   "background": {"image": "mods/win7/wallpaper.svg", "fit": "cover"},
   "preview": "mods/win7/preview.svg",
   "children": [
+    {"id": "win7-caption", "type": "block", "size": {"px": 30}, "window_drag": true,
+     "background": {"gradient": ["#c6ddf3f4", "#a3c3e5f0"], "angle": 180},
+     "content": {"mod": "win7", "props": {"role": "caption"}}},
     {"id": "win7-desktop", "type": "block", "content": {"mod": "win7", "props": {"role": "desktop"}}},
     {"id": "win7-taskbar", "type": "block", "size": {"px": 40}, "window_drag": true,
      "background": {"gradient": ["#46698ed4", "#14283fe8"], "angle": 180},

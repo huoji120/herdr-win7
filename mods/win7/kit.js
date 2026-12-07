@@ -8,13 +8,42 @@
 import { div, image, svg, PathBuilder, Background } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { openFxq } from "./fxq.js";
+import { setLang, t, tmenu } from "./i18n.js";
 import { panes, spaces, focused, shared, setShared, openOverlay, closeOverlay, run, settings } from "herdr";
 
 export const A = "mods/win7";
 export const FONT = "Microsoft YaHei UI";
+
+// Advances of FONT in 1/1000 em for the characters ASCII 32 to 126 (Spanish
+// accents count as their base letter), to size boxes to what they hold.
+const ADVANCE = [
+  296, 313, 436, 638, 586, 890, 870, 256, 334, 334, 455, 742, 241, 433, 241, 427, 586, 586, 586, 586, 586, 586, 586, 586, 586, 586,
+  241, 241, 742, 742, 742, 483, 1031, 704, 627, 669, 762, 550, 531, 744, 773, 294, 396, 635, 513, 977, 813, 815, 612, 815, 653, 577,
+  573, 747, 676, 1018, 645, 604, 620, 334, 416, 334, 742, 448, 295, 553, 639, 501, 640, 567, 347, 640, 616, 266, 267, 544, 266, 937,
+  616, 636, 639, 640, 382, 463, 373, 616, 525, 790, 507, 529, 492, 334, 269, 334, 742,
+];
+const ACCENTED = "ÁÉÍÓÚÜÑáéíóúüñ";
+const PLAIN = "AEIOUUNaeiouun";
+const OTHER = { "¿": 483, "¡": 313, "×": 742, "·": 241, "…": 813, "—": 1080, "–": 540 };
+
+/** The width in px of `text` in FONT at `size` px: Chinese and fullwidth characters are 1 em, bold is about 6% wider. */
+export function textW(text, size = 12, bold = false) {
+  let em = 0;
+  for (const ch of String(text ?? "")) {
+    const k = ACCENTED.indexOf(ch);
+    const c = k >= 0 ? PLAIN.charCodeAt(k) : ch.codePointAt(0);
+    if (c >= 32 && c <= 126) em += ADVANCE[c - 32];
+    else if (c >= 0x2e80) em += 1000;
+    else em += OTHER[ch] ?? 700;
+  }
+  return (em * size * (bold ? 1.063 : 1)) / 1000;
+}
+
 export const STATE = "win7.windows";
 export const DESK = "win7.desk";
 export const TASKBAR = 40;
+// The caption bar over the desktop (the layout's win7-caption block): the desktop starts this far down the window.
+export const TOPBAR = 30;
 
 export const zoom = () => Number(settings()?.zoom) || 1;
 /** An icon of this mod by name, or any image by its path in the home (another mod's). */
@@ -44,7 +73,7 @@ export const PLACES = "win7.places";
 function wallpaperBox() {
   const d = shared(DESK);
   if (!d) return null;
-  const W = d.w, H = d.h + TASKBAR;
+  const W = d.w, H = d.h + TOPBAR + TASKBAR;
   const s = Math.max(W / 1920, H / 1080);
   return { x: (W - 1920 * s) / 2, y: (H - 1080 * s) / 2, w: 1920 * s, h: 1080 * s };
 }
@@ -61,22 +90,40 @@ export function frost(at, tint = ["#cfe3f6a8", "#a6c6e8b0"]) {
   return layer.child(fill(tint[0], tint[1]));
 }
 
-/** A window's top left in the app window: maximized at 0,0, else its remembered spot. */
+/**
+ * The key a terminal's window opens under. Herdr puts a keyed window back where
+ * it was last dropped and ignores `at`, so a resize that moves the top left
+ * gives the window a key that was never dropped (placeWindow).
+ */
+export const keyOf = (t) => records()[t]?.key ?? `win7:${t}`;
+
+/**
+ * A terminal window's size in px (window px, as the pointer reports them) when
+ * it is not maximized: as dragged, else a share of the app window. Kept inside
+ * the desktop (the Herdr window may have shrunk). Null before the desktop has a size.
+ */
+function sizeOf(rec, d) {
+  if (!d) return null;
+  if (rec?.size) return { w: Math.min(rec.size.w, d.w), h: Math.min(rec.size.h, d.h) };
+  return { w: Math.floor(d.w * 0.6), h: Math.floor((d.h + TOPBAR + TASKBAR) * 0.62) };
+}
+
+/** A window's top left in the app window: maximized at the desktop's corner, else its remembered spot. */
 export function windowSpot(t, max) {
-  if (max) return { x: 0, y: 0 };
+  if (max) return { x: 0, y: TOPBAR };
   // Herdr keeps where a window was dropped; before its first drop, where it opened.
-  const p = shared(PLACES)?.[`win7:${t}`];
+  const p = shared(PLACES)?.[keyOf(t)];
   if (p) return { x: p[0], y: p[1] };
   if (t === "explorer") return shared(EXPLORER)?.at ?? null;
   if (t === "game") return shared(GAME)?.at ?? null;
   return records()[t]?.at ?? null;
 }
 
-/** A window's size, as its overlay share of the app window. */
-export function windowSize(max) {
+/** A terminal window's size: the desktop's when maximized, else what it was opened at (its record keeps it). */
+export function windowSize(t, max) {
   const d = shared(DESK);
   if (!d) return null;
-  return max ? { w: d.w, h: d.h } : { w: Math.floor(d.w * 0.6), h: Math.floor((d.h + TASKBAR) * 0.62) };
+  return max ? { w: d.w, h: d.h } : sizeOf(records()[t], d);
 }
 
 /** An element's top left in the window, from a pointer event over it. */
@@ -187,9 +234,9 @@ export function title(p) {
   if (!p) return "";
   const tab = tabOf(p);
   if (tab?.named) return tab.name;
-  const t = (p.title ?? "").trim();
-  if (t) return t;
-  return p.program?.shell ? "Windows PowerShell" : p.program?.name || "命令提示符";
+  const raw = (p.title ?? "").trim();
+  if (raw) return raw;
+  return p.program?.shell ? "Windows PowerShell" : p.program?.name || t("Command Prompt");
 }
 
 export const CAPTION = 30, CAPTION_MAX = 23, EDGE = 7;
@@ -215,12 +262,25 @@ function frame(t, max) {
   };
 }
 
-function spec(t, max, slot) {
+/** The overlay of a terminal's window. `rec`: its record ({ slot, at, key, size }). */
+function spec(t, max, rec) {
   const z = zoom();
   const desk = shared(DESK);
-  if (max) return { kind: "window", frame: "none", width: desk ? desk.w / z : 1, height: desk ? desk.h / z : 0.95, at: { x: 0, y: 0 }, layout: frame(t, true) };
-  const n = slot % 8;
-  return { kind: "window", frame: "none", key: `win7:${t}`, width: 0.6, height: 0.62, at: { x: 150 + n * 30, y: 30 + n * 28 }, layout: frame(t, false) };
+  if (max) return { kind: "window", frame: "none", width: desk ? desk.w / z   : 1, height: desk ? desk.h / z : 0.95, at: { x: 0, y: TOPBAR }, layout: frame(t, true) };
+  const n = (rec.slot ?? 0) % 8;
+  // Until the desktop has a size the window is a share of the app window.
+  const size = sizeOf(rec, desk);
+  return {
+    kind: "window", frame: "none", key: rec.key ?? `win7:${t}`,
+    width: size ? size.w / z : 0.6, height: size ? size.h / z : 0.62,
+    at: rec.at ?? { x: 150 + n * 30, y: TOPBAR + 30 + n * 28 },
+    layout: frame(t, false),
+  };
+}
+
+/** A window's record once it is open as `s` (its overlay `id`): the size it has is kept, so its frame knows where its edges are. */
+function opened(rec, max, s, id) {
+  return { ...rec, id, open: true, max, at: max ? rec.at : s.at, size: max ? rec.size : sizeOf(rec, shared(DESK)) ?? rec.size };
 }
 
 function nextSlot(all) {
@@ -236,10 +296,29 @@ export function showWindow(t, o = {}) {
   const rec = all[t] ?? { slot: nextSlot(all) };
   const max = o.max ?? rec.max ?? false;
   if (rec.id && (rec.max || max !== Boolean(rec.max))) closeOverlay(rec.id);
-  const s = spec(t, max, rec.slot ?? 0);
+  const s = spec(t, max, rec);
   const id = openOverlay(s);
-  save({ ...records(), [t]: { ...rec, id, open: true, max, at: max ? rec.at : s.at } });
+  save({ ...records(), [t]: opened(rec, max, s, id) });
   if (o.focus !== false) focusWindow(t);
+}
+
+/**
+ * Moves and sizes a terminal's open window (a resize drag): `g` is { x, y, w, h }
+ * in window px. Overlays can't be changed in place, so the window is opened again.
+ * With the same key Herdr keeps where the window is, so that does for a resize
+ * that leaves the top left alone. A resize that moves it passes `key`, one that has
+ * never been dropped (so Herdr has no spot for it and opens it at `at`), and the old
+ * overlay is closed first. Returns whether the window was open to be placed.
+ */
+export function placeWindow(t, g, key) {
+  const rec = records()[t];
+  if (!rec?.open || rec.max) return false;
+  const next = { ...rec, size: { w: g.w, h: g.h }, at: { x: g.x, y: g.y }, ...(key ? { key } : {}) };
+  if (key && rec.id) closeOverlay(rec.id);
+  const s = spec(t, false, next);
+  const id = openOverlay(s);
+  save({ ...records(), [t]: opened(next, false, s, id) });
+  return true;
 }
 
 export function minimizeWindow(t) {
@@ -289,30 +368,32 @@ export function syncWindows(reopen = false) {
     const slot = rec?.slot ?? nextSlot(all);
     const max = rec?.max ?? false;
     if (rec?.id && max) closeOverlay(rec.id);
-    const s = spec(t, max, slot);
-    all[t] = { slot, max, open: true, id: openOverlay(s), at: max ? rec?.at : s.at };
+    const base = { ...rec, slot };
+    const s = spec(t, max, base);
+    all[t] = opened(base, max, s, openOverlay(s));
     changed = true;
   }
   if (changed) save(all);
   return live;
 }
 
-// ---- the Explorer window ("计算机"): spaces as drives, their terminals as folders
+// ---- the Explorer window ("Computer"): spaces as drives, their terminals as folders
 
 export const EXPLORER = "win7.explorer";
 export const EXPLORER_W = 820, EXPLORER_H = 540;
 
-/** Opens (or raises) Explorer. `at`: a space id to show, null for 计算机, undefined to stay where it was. */
+/** Opens (or raises) Explorer. `at`: a space id to show, null for Computer, undefined to stay where it was. */
 export function openExplorer(at, o = {}) {
   const rec = shared(EXPLORER) ?? {};
   const z = zoom();
   const max = o.max ?? rec.max ?? false;
   const d = shared(DESK);
   if (rec.id && (rec.max || max)) closeOverlay(rec.id);
+  const spot = { x: 260, y: TOPBAR + 70 };
   const id = openOverlay(max
-    ? { mod: "win7", kind: "window", frame: "none", width: d ? d.w / z : 1, height: d ? d.h / z : 0.95, at: { x: 0, y: 0 }, props: { role: "explorer", max: true } }
-    : { mod: "win7", kind: "window", frame: "none", key: "win7:explorer", width: EXPLORER_W / z, height: EXPLORER_H / z, at: { x: 260, y: 70 }, props: { role: "explorer" } });
-  setShared(EXPLORER, { ...rec, id, open: true, max, at: { x: 260, y: 70 }, space: at === undefined ? rec.space ?? null : at });
+    ? { mod: "win7", kind: "window", frame: "none", width: d ? d.w / z : 1, height: d ? d.h / z : 0.95, at: { x: 0, y: TOPBAR }, props: { role: "explorer", max: true } }
+    : { mod: "win7", kind: "window", frame: "none", key: "win7:explorer", width: EXPLORER_W / z, height: EXPLORER_H / z, at: spot, props: { role: "explorer" } });
+  setShared(EXPLORER, { ...rec, id, open: true, max, at: spot, space: at === undefined ? rec.space ?? null : at });
   raise("explorer");
 }
 
@@ -328,7 +409,7 @@ export function closeExplorer() {
   setShared(EXPLORER, null);
 }
 
-// ---- the 斗地主 window: the table is ddz/table.js, the connection ddz/net.js (kept by the taskbar)
+// ---- the Dou Dizhu window: the table is ddz/table.js, the connection ddz/net.js (kept by the taskbar)
 
 export const GAME = "win7.game";
 export const GAME_W = 980, GAME_H = 690;
@@ -339,10 +420,11 @@ export function openGame(o = {}) {
   const max = o.max ?? rec.max ?? false;
   const d = shared(DESK);
   if (rec.id && (rec.max || max)) closeOverlay(rec.id);
+  const spot = { x: 180, y: TOPBAR + 20 };
   const id = openOverlay(max
-    ? { mod: "win7", kind: "window", frame: "none", width: d ? d.w / z : 1, height: d ? d.h / z : 0.95, at: { x: 0, y: 0 }, props: { role: "ddz", max: true } }
-    : { mod: "win7", kind: "window", frame: "none", key: "win7:game", width: GAME_W / z, height: GAME_H / z, at: { x: 180, y: 20 }, props: { role: "ddz" } });
-  setShared(GAME, { ...rec, id, open: true, max, at: { x: 180, y: 20 } });
+    ? { mod: "win7", kind: "window", frame: "none", width: d ? d.w / z : 1, height: d ? d.h / z : 0.95, at: { x: 0, y: TOPBAR }, props: { role: "ddz", max: true } }
+    : { mod: "win7", kind: "window", frame: "none", key: "win7:game", width: GAME_W / z, height: GAME_H / z, at: spot, props: { role: "ddz" } });
+  setShared(GAME, { ...rec, id, open: true, max, at: spot });
   raise("game");
 }
 
@@ -358,11 +440,38 @@ export function closeGame() {
   setShared(GAME, null);
 }
 
+// ---- the desktop changed size
+
+/** Opens a window again where it is: a terminal's id, "explorer" or "game". */
+function reopen(t, o = {}) {
+  if (t === "explorer") openExplorer(undefined, o);
+  else if (t === "game") openGame(o);
+  else showWindow(t, o);
+}
+
+/**
+ * The Herdr window was maximized, restored or resized, so the desktop is a new
+ * size: maximized windows were opened at the old one, so open them again at the
+ * new one. The window in front goes last, to stay in front (and keep the keyboard).
+ */
+export function refitWindows() {
+  const open = [
+    ...Object.entries(records()).filter(([, r]) => r?.open).map(([t, r]) => [t, r.max]),
+    ...(shared(EXPLORER)?.open ? [["explorer", shared(EXPLORER).max]] : []),
+    ...(shared(GAME)?.open ? [["game", shared(GAME).max]] : []),
+  ];
+  const stale = open.filter(([, max]) => max).map(([t]) => t);
+  if (!stale.length) return;
+  const front = active();
+  for (const t of stale) if (t !== front) reopen(t, { focus: false });
+  if (open.some(([t]) => t === front)) reopen(front);
+}
+
 // ---- actions in props (menus and lists carry these, not functions)
 
 /**
  * Does what an item says: { run: [command, args] }, { show | min | max: terminal },
- * { close: [terminals] }, { explorer: space id | null }, { refresh: true }, { restoreAll: true }.
+ * { close: [terminals] }, { explorer: space id | null }, { lang: "en" | "es" | "zh" }, { refresh: true }, { restoreAll: true }.
  */
 export function perform(act) {
   if (!act) return;
@@ -370,7 +479,7 @@ export function perform(act) {
   if (act.explorer !== undefined) openExplorer(act.explorer);
   if (act.closeExplorer) closeExplorer();
   if (act.game) openGame();
-  // To the 斗地主 table (ddz/net.js reads this queue).
+  // To the Dou Dizhu table (ddz/net.js reads this queue).
   if (act.ddz) setShared("win7.ddz.out", [...(shared("win7.ddz.out") ?? []), act.ddz]);
   if (act.closeGame) closeGame();
   if (act.fxq) openFxq();
@@ -379,6 +488,7 @@ export function perform(act) {
     syncWindows(true);
     if (shared(EXPLORER)?.open) openExplorer();
   }
+  if (act.lang) setLang(act.lang);
   if (act.show) showWindow(act.show);
   if (act.min) minimizeWindow(act.min);
   if (act.max) toggleMax(act.max);
@@ -408,10 +518,18 @@ export function transient(el, overlay) {
     .on_mouse_down_out((_e, cx) => { closeOverlay(overlay); cx.notify(); });
 }
 
-/** A Win7 context menu: items [{ label, act, bold, disabled, icon, hint } | { sep: true }]. */
-export function openMenu(items, at, o = {}) {
+/** The size of a menu: `o.width` (210 by default), or wider when a translation's longest entry doesn't fit in it. */
+export function menuSize(items, o = {}) {
   const h = items.reduce((n, it) => n + (it.sep ? 7 : 24), 6);
-  const w = o.width ?? 210;
+  const nominal = o.width ?? 210;
+  // 48: the border, padding, icon gutter and a little air around the text (see menu.js).
+  const need = items.reduce((n, it) => (it.sep ? n : Math.max(n, 48 + textW(tmenu(it.label, it.acc), 12, it.bold) + (it.hint ? 12 + textW(it.hint) : 0))), 0);
+  return { w: need <= nominal ? nominal : Math.ceil(need * 1.03), h };
+}
+
+/** A Win7 context menu: items [{ label, act, acc, bold, disabled, checked, icon, hint } | { sep: true }]. `acc`: the accelerator letter Chinese Windows shows after the label. */
+export function openMenu(items, at, o = {}) {
+  const { w, h } = menuSize(items, o);
   const where = at?.above ? { x: at.above.x, y: Math.max(0, at.above.y - h) } : at;
   return openPopup("menu", w, h, where, { items });
 }

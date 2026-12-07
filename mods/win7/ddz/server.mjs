@@ -1,4 +1,4 @@
-// The 斗地主 table server for a LAN game. No dependencies:
+// The Dou Dizhu table server for a LAN game. No dependencies:
 //   node server.mjs [port] [password]
 // Clients speak newline-delimited JSON over TCP, every line sealed with the
 // room password (aes.js):
@@ -7,10 +7,10 @@
 //     { t: "double", n } { t: "pass" } { t: "auto", on } { t: "ai", on } { t: "again" } { t: "bye" }
 //   ← { t: "state", ... } (each seat its own view), { t: "error", msg }, { t: "ping" }
 // The server holds the cards, the rules and everyone's tokens; seat 0 is the
-// host and sets the starting tokens and the ante. Each deal turns up a 赖子.
+// host and sets the starting tokens and the ante. Each deal turns up a wild rank.
 // A person has TURN_MS per turn (an AI player, joined through mcp.mjs,
 // AI_TURN_MS): when it runs out the computer plays that turn, and after two
-// in a row it takes over (托管) until they take it back. A seat whose player
+// in a row it takes over (auto-play) until they take it back. A seat whose player
 // drops out mid-game is played by the computer until they return under the
 // same name. LAN discovery answers on UDP DISCOVERY_PORT.
 
@@ -26,21 +26,21 @@ const PASSWORD = process.argv[3] ?? "";
 const DISCOVERY_PORT = 17778;
 const TURN_MS = 25000;
 const AI_TURN_MS = 120000;
-const BOT_NAMES = ["电脑·小红", "电脑·小明", "电脑·小刚"];
+const BOT_NAMES = ["Computer 1", "Computer 2", "Computer 3"];
 const box = cipher(PASSWORD, crypto);
 
 /** @type {({ name: string, bot: boolean, ai?: boolean, sock: any, key?: string, tokens: number, auto: boolean, timeouts: number } | null)[]} */
 const seats = [null, null, null];
 const config = { tokens: 1000, ante: 10 };
 let game = null;
-let msg = "等待玩家加入";
+let msg = "Waiting for players to join";
 let timer = null;
 let scheduled = null;
 
 const ips = () => Object.values(os.networkInterfaces()).flat()
   .filter((a) => a && a.family === "IPv4" && !a.internal).map((a) => a.address);
 
-const nameOf = (i) => seats[i]?.name ?? `座位${i + 1}`;
+const nameOf = (i) => seats[i]?.name ?? `Seat ${i + 1}`;
 const human = (i) => seats[i] && !seats[i].bot && seats[i].sock && !seats[i].auto;
 
 function view(i) {
@@ -96,61 +96,61 @@ function deal() {
     bids: 0, bidTop: 0, bidBy: -1, landlord: -1, base: 0,
     last: null, passes: 0, table: [null, null, null], plays: [0, 0, 0], bombs: 0, doubles: [1, 1, 1], result: null,
   };
-  msg = `本局赖子是 ${rankLabel(wild)}，${nameOf(first)} 先叫分`;
+  msg = `This deal's wild rank is ${rankLabel(wild)}. ${nameOf(first)} bids first`;
 }
 
 function bid(i, n) {
   const g = game;
-  if (g?.phase !== "bid" || g.turn !== i) return "还没轮到你";
-  if (!(n === 0 || (Number.isInteger(n) && n > g.bidTop && n <= 3))) return "叫分无效";
+  if (g?.phase !== "bid" || g.turn !== i) return "It's not your turn";
+  if (!(n === 0 || (Number.isInteger(n) && n > g.bidTop && n <= 3))) return "Invalid bid";
   g.moves++;
   g.table[i] = { bid: n };
   g.bids++;
   if (n > 0) { g.bidTop = n; g.bidBy = i; }
-  msg = n ? `${nameOf(i)} 叫 ${n} 分` : `${nameOf(i)} 不叫`;
+  msg = n ? `${nameOf(i)} bids ${n}` : `${nameOf(i)}: no bid`;
   if (n === 3 || g.bids === 3) {
-    if (g.bidBy < 0) { deal(); msg = `都不叫，重新发牌（赖子 ${rankLabel(game.wild)}）`; return null; }
+    if (g.bidBy < 0) { deal(); msg = `Nobody bid, so the cards are dealt again (wild rank ${rankLabel(game.wild)})`; return null; }
     const l = g.bidBy;
     g.landlord = l;
     g.base = g.bidTop;
     g.hands[l].push(...g.bottom);
-    // 加倍: the farmers say first, then the landlord, each 不加倍 / 加倍 / 超级加倍.
+    // Doubling: the farmers say first, then the landlord, each No double / Double / Super double.
     g.phase = "double";
     g.turn = (l + 1) % 3;
     g.table = [null, null, null];
-    msg = `${nameOf(l)} 是地主（${g.base} 分），农民先选加倍`;
+    msg = `${nameOf(l)} is the Landlord (bid ${g.base}). The Farmers choose whether to double first`;
   } else g.turn = (i + 1) % 3;
   return null;
 }
 
-const DOUBLE_NAMES = { 1: "不加倍", 2: "加倍", 4: "超级加倍" };
+const DOUBLE_NAMES = { 1: "No double", 2: "Double", 4: "Super double" };
 
-/** 加倍: n is 1, 2 (加倍) or 4 (超级加倍), on your own stake with the landlord. */
+/** Doubling: n is 1, 2 (double) or 4 (super double), on your own stake with the landlord. */
 function double(i, n) {
   const g = game;
-  if (g?.phase !== "double" || g.turn !== i) return "还没轮到你";
-  if (![1, 2, 4].includes(n)) return "加倍只能是 1、2 或 4";
+  if (g?.phase !== "double" || g.turn !== i) return "It's not your turn";
+  if (![1, 2, 4].includes(n)) return "Double must be 1, 2 or 4";
   g.moves++;
   g.doubles[i] = n;
   g.table[i] = { double: n };
-  msg = `${nameOf(i)} ${DOUBLE_NAMES[n]}`;
+  msg = `${nameOf(i)}: ${DOUBLE_NAMES[n]}`;
   if (i === g.landlord) {
     g.phase = "play";
     g.turn = g.landlord;
     g.table = [null, null, null];
-    msg += `，${nameOf(g.landlord)} 出牌`;
+    msg += `. ${nameOf(g.landlord)} to play`;
   } else g.turn = (i + 1) % 3;
   return null;
 }
 
 function play(i, cards) {
   const g = game;
-  if (g?.phase !== "play" || g.turn !== i) return "还没轮到你";
+  if (g?.phase !== "play" || g.turn !== i) return "It's not your turn";
   const hand = g.hands[i];
-  if (!Array.isArray(cards) || !cards.length || new Set(cards).size !== cards.length || !cards.every((c) => hand.includes(c))) return "这些牌不在你手里";
+  if (!Array.isArray(cards) || !cards.length || new Set(cards).size !== cards.length || !cards.every((c) => hand.includes(c))) return "Those cards aren't in your hand";
   const against = g.last && g.last.seat !== i ? g.last.combo : null;
   const combo = analyze(cards, g.wild, against);
-  if (!combo) return readings(cards, g.wild).length ? "管不住上家" : "不符合出牌规则";
+  if (!combo) return readings(cards, g.wild).length ? "That doesn't beat the last play" : "That isn't a valid play";
   g.moves++;
   g.hands[i] = hand.filter((c) => !cards.includes(c));
   g.table[i] = { cards: sortHand(cards, g.wild), as: combo.as };
@@ -158,7 +158,7 @@ function play(i, cards) {
   g.passes = 0;
   g.plays[i]++;
   if (power(combo)) g.bombs++;
-  msg = `${nameOf(i)} 出 ${combo.type === "bomb" ? BOMB_NAMES[combo.kind] : NAMES[combo.type]}`;
+  msg = `${nameOf(i)} plays ${combo.type === "bomb" ? BOMB_NAMES[combo.kind] : NAMES[combo.type]}`;
   if (!g.hands[i].length) return finish(i);
   g.turn = (i + 1) % 3;
   g.table[g.turn] = null;
@@ -167,18 +167,18 @@ function play(i, cards) {
 
 function pass(i) {
   const g = game;
-  if (g?.phase !== "play" || g.turn !== i) return "还没轮到你";
-  if (!g.last || g.last.seat === i) return "你先出，不能不出";
+  if (g?.phase !== "play" || g.turn !== i) return "It's not your turn";
+  if (!g.last || g.last.seat === i) return "You lead, so you can't pass";
   g.moves++;
   g.table[i] = "pass";
   g.passes++;
-  msg = `${nameOf(i)} 不出`;
+  msg = `${nameOf(i)} passes`;
   if (g.passes === 2) {
     g.turn = g.last.seat;
     g.last = null;
     g.passes = 0;
     g.table = [null, null, null];
-    msg = `${nameOf(g.turn)} 出牌`;
+    msg = `${nameOf(g.turn)} to play`;
   } else {
     g.turn = (i + 1) % 3;
     g.table[g.turn] = null;
@@ -188,7 +188,7 @@ function pass(i) {
 
 /**
  * Tokens change hands, farmer by farmer: base × multiple × ante × the
- * landlord's 加倍 × that farmer's 加倍. Nobody pays more than they have.
+ * landlord's double × that farmer's double. Nobody pays more than they have.
  */
 function finish(winner) {
   const g = game;
@@ -220,18 +220,18 @@ function finish(winner) {
   g.deadline = null;
   g.result = { landlordWins, spring, multiple, base: g.base, ante: config.ante, doubles: [...g.doubles], delta };
   const broke = seats.filter((s) => s.tokens <= 0).map((s) => s.name);
-  msg = `${landlordWins ? "地主" : "农民"}胜利${spring ? "（春天！）" : ""}${broke.length ? `，${broke.join("、")} 破产了` : ""}`;
+  msg = `${landlordWins ? "The Landlord wins" : "The Farmers win"}${spring ? " (Spring!)" : ""}${broke.length ? `. ${broke.join(", ")} went broke` : ""}`;
   return null;
 }
 
-// ---- turns the computer plays: computer seats, 托管, dropped players, and a person's turn that ran out
+// ---- turns the computer plays: computer seats, auto-play, dropped players, and a person's turn that ran out
 
 function autoMove(i) {
   try {
     move(i);
   } catch (e) {
     // Never leave a table stuck on a turn: pass, or play the lowest card.
-    console.error(`代打出错（座位 ${i}）：${e?.stack ?? e}`);
+    console.error(`Auto-play failed (seat ${i}): ${e?.stack ?? e}`);
     if (pass(i) && game.phase === "play") play(i, [sortHand(game.hands[i], game.wild).at(-1)]);
   }
 }
@@ -265,7 +265,7 @@ function schedule() {
       const s = seats[i];
       s.timeouts++;
       autoMove(i);
-      if (s.timeouts >= 2) { s.auto = true; msg = `${s.name} 超时两次，已托管`; }
+      if (s.timeouts >= 2) { s.auto = true; msg = `${s.name} timed out twice and is on auto-play`; }
       broadcast();
     }, ms);
   } else {
@@ -286,7 +286,7 @@ function schedule() {
 // sends ({ t: "ctl", key } first). One socket can do both (node clients).
 
 function join(sock, m) {
-  let name = String(m.name || "玩家").slice(0, 16);
+  let name = String(m.name || "Player").slice(0, 16);
   // Back under the same name: the seat the computer has been keeping.
   let i = seats.findIndex((s) => s && !s.bot && !s.sock && s.name === name);
   if (i < 0) {
@@ -295,14 +295,14 @@ function join(sock, m) {
     i = open ? seats.findIndex((s) => !s) : -1;
     if (i < 0 && open) i = seats.findIndex((s) => s?.bot);
     if (i < 0) {
-      send(sock, { t: "error", msg: open ? "房间已满" : "牌局进行中，请稍后再来" });
+      send(sock, { t: "error", msg: open ? "The room is full" : "A game is in progress, please come back later" });
       return sock.end();
     }
     seats[i] = { name, bot: false, sock: null, tokens: config.tokens, auto: false, timeouts: 0 };
   }
   Object.assign(seats[i], { sock, key: String(m.key ?? ""), ai: Boolean(m.ai) });
   sock.seat = i;
-  msg = `${name}${m.ai ? "（AI）" : ""} 进入了房间`;
+  msg = m.ai ? `${name} (AI) joined the room` : `${name} joined the room`;
   broadcast();
 }
 
@@ -329,38 +329,38 @@ function handle(sock, m) {
   let err = null;
   switch (m.t) {
     case "config": {
-      if (i !== 0) { err = "只有房主能设置筹码"; break; }
-      if (!idle) { err = "牌局进行中"; break; }
+      if (i !== 0) { err = "Only the host can set the chips"; break; }
+      if (!idle) { err = "A game is in progress"; break; }
       const tokens = Math.floor(Number(m.tokens)), ante = Math.floor(Number(m.ante));
-      if (!(tokens > 0 && tokens <= 1e9 && ante > 0 && ante <= tokens)) { err = "筹码或底注无效"; break; }
+      if (!(tokens > 0 && tokens <= 1e9 && ante > 0 && ante <= tokens)) { err = "Invalid chips or ante"; break; }
       config.tokens = tokens;
       config.ante = ante;
       for (const x of seats) if (x) x.tokens = tokens;
-      msg = `房主设置：每人 ${tokens} 筹码，底注 ${ante}`;
+      msg = `The host set ${tokens} chips each and an ante of ${ante}`;
       break;
     }
     case "bot": {
-      if (i !== 0) { err = "只有房主能添加电脑"; break; }
-      if (!idle) { err = "牌局进行中"; break; }
+      if (i !== 0) { err = "Only the host can add computer players"; break; }
+      if (!idle) { err = "A game is in progress"; break; }
       const k = seats.findIndex((x) => !x);
-      if (k < 0) { err = "房间已满"; break; }
+      if (k < 0) { err = "The room is full"; break; }
       const used = new Set(seats.map((x) => x?.name));
-      seats[k] = { name: BOT_NAMES.find((n) => !used.has(n)) ?? "电脑", bot: true, sock: null, tokens: config.tokens, auto: false, timeouts: 0 };
-      msg = `${seats[k].name} 加入了房间`;
+      seats[k] = { name: BOT_NAMES.find((n) => !used.has(n)) ?? "Computer", bot: true, sock: null, tokens: config.tokens, auto: false, timeouts: 0 };
+      msg = `${seats[k].name} was added to the room`;
       break;
     }
     case "kick":
-      if (i !== 0 || !seats[m.seat]?.bot || !idle) { err = "不能移除"; break; }
+      if (i !== 0 || !seats[m.seat]?.bot || !idle) { err = "Can't remove that player"; break; }
       seats[m.seat] = null;
       game = null;
-      msg = "已移除电脑玩家";
+      msg = "Computer player removed";
       break;
     case "start":
     case "again": {
-      if (seats.some((x) => !x)) { err = "需要 3 名玩家"; break; }
-      if (!idle) { err = "牌局进行中"; break; }
+      if (seats.some((x) => !x)) { err = "3 players are needed"; break; }
+      if (!idle) { err = "A game is in progress"; break; }
       const broke = seats.find((x) => x.tokens <= 0);
-      if (broke) { err = `${broke.name} 的筹码不足，房主可以重新设置筹码`; break; }
+      if (broke) { err = `${broke.name} is out of chips. The host can set the chips again`; break; }
       deal();
       break;
     }
@@ -368,7 +368,7 @@ function handle(sock, m) {
       s.auto = Boolean(m.on);
       s.timeouts = 0;
       scheduled = null;
-      msg = s.auto ? `${s.name} 开启了托管` : `${s.name} 取消了托管`;
+      msg = s.auto ? `${s.name} turned on auto-play` : `${s.name} turned off auto-play`;
       break;
     case "bid": err = bid(i, m.n); if (!err) s.timeouts = 0; break;
     case "double": err = double(i, Number(m.n)); if (!err) s.timeouts = 0; break;
@@ -376,7 +376,7 @@ function handle(sock, m) {
       // The player handed their seat to an AI (mcp.mjs through their client), or took it back.
       s.ai = Boolean(m.on);
       scheduled = null;
-      msg = s.ai ? `${s.name} 交给 AI 代打` : `${s.name} 收回了 AI 代打`;
+      msg = s.ai ? `${s.name} handed their seat to an AI` : `${s.name} took their seat back from the AI`;
       break;
     case "play": err = play(i, m.cards); if (!err) s.timeouts = 0; break;
     case "pass": err = pass(i); if (!err) s.timeouts = 0; break;
@@ -392,9 +392,9 @@ function leave(sock) {
   if (i === undefined || i < 0 || seats[i]?.sock !== sock) return;
   if (game && game.phase !== "over") {
     seats[i].sock = null;
-    msg = `${seats[i].name} 掉线了，电脑代打`;
+    msg = `${seats[i].name} went offline, the computer is playing for them`;
   } else {
-    msg = `${seats[i].name} 离开了房间`;
+    msg = `${seats[i].name} left the room`;
     seats[i] = null;
     game = null;
   }
@@ -415,7 +415,7 @@ const server = net.createServer((sock) => {
       const text = box.open(line);
       if (text === null) {
         // Not our password: say so in the clear, and hang up.
-        try { sock.write(JSON.stringify({ t: "error", msg: "房间密码不对", plain: true }) + "\n"); } catch {}
+        try { sock.write(JSON.stringify({ t: "error", msg: "Wrong room password", plain: true }) + "\n"); } catch {}
         sock.end();
         return;
       }
@@ -442,14 +442,14 @@ setInterval(() => {
 const udp = dgram.createSocket({ type: "udp4", reuseAddr: true });
 udp.on("message", (data, rinfo) => {
   if (String(data).trim() !== "herdr-ddz?") return;
-  const room = { t: "ddz-room", v: 1, port: PORT, name: seats[0]?.name ?? "斗地主", players: seats.filter(Boolean).length, phase: game?.phase ?? "lobby" };
+  const room = { t: "ddz-room", v: 1, port: PORT, name: seats[0]?.name ?? "Dou Dizhu", players: seats.filter(Boolean).length, phase: game?.phase ?? "lobby" };
   udp.send(JSON.stringify(room), rinfo.port, rinfo.address);
 });
-udp.on("error", (e) => console.error(`局域网发现不可用：${e?.message ?? e}`));
+udp.on("error", (e) => console.error(`LAN discovery unavailable: ${e?.message ?? e}`));
 udp.bind(DISCOVERY_PORT);
 
 server.listen(PORT, "0.0.0.0", () => {
-  console.log(`斗地主房间已开在端口 ${PORT}（局域网发现端口 ${DISCOVERY_PORT}）`);
-  for (const ip of ips()) console.log(`  也可以手动输入: ${ip}:${PORT}`);
+  console.log(`Dou Dizhu room open on port ${PORT} (LAN discovery port ${DISCOVERY_PORT})`);
+  for (const ip of ips()) console.log(`  or enter it by hand: ${ip}:${PORT}`);
 });
 server.on("error", (e) => { console.error(String(e?.message ?? e)); process.exit(1); });

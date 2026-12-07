@@ -1,4 +1,4 @@
-// The 斗地主 wire's encryption: AES-256-CTR with an HMAC-SHA256 tag
+// The Dou Dizhu wire's encryption: AES-256-CTR with an HMAC-SHA256 tag
 // (encrypt-then-MAC), keys from the room password. Plain JavaScript, so the
 // server (node), the MCP player (node) and the window (the mod, which has no
 // AES of its own) all speak exactly the same bytes. The caller hands in
